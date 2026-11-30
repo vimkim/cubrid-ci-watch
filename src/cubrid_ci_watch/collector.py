@@ -180,6 +180,32 @@ def _resolve_required_contexts(
     return STABLE_REQUIRED_CONTEXTS, "stable", None
 
 
+def select_pickup_run(row, candidates: set[int]) -> dict | None:
+    """Pick the run an unbound request should bind to from its status-context candidates.
+
+    A candidate qualifies when it is a valid gha-ci run created at or after the
+    request trigger time; runs created earlier belong to a previous trigger whose
+    statuses are still visible on the same head. The earliest qualifying run wins,
+    so a later run still closes the request as ``superseded`` through the bound path.
+    The run's ``head_sha`` is not compared: issue_comment runs report the base
+    branch tip there, and the snapshot already pins ``reported_for_sha`` to the head.
+    """
+    eligible = []
+    for candidate in sorted(candidates):
+        run = get_run(candidate)
+        created = timestamp(run["created_at"])
+        if created >= row["triggered"]:
+            eligible.append((created, candidate, run))
+    if not eligible:
+        return None
+    created, candidate, run = min(eligible, key=lambda item: item[:2])
+    return {
+        "run_id": candidate,
+        "attempt": run["run_attempt"],
+        "created_at": run["created_at"],
+    }
+
+
 def _summarize_outcome(contexts: dict) -> str:
     if any(r["state"] in FAILURES for r in contexts.values()):
         return "failure"
@@ -279,6 +305,9 @@ def collect(row) -> dict:
         }
         if live_required is not None:
             result["live_required"] = live_required
+        pickup = select_pickup_run(row, candidates)
+        if pickup is not None:
+            result["bind"] = pickup
         return result
 
     run = get_run(row["run_id"])
@@ -412,6 +441,25 @@ def poll_one(db, row, interval: int | None) -> bool:
                         current,
                         {"run_id": candidate},
                     )
+            if "bind" in observation:
+                bind = observation["bind"]
+                db.execute(
+                    "UPDATE requests SET run_id=?, attempt=?, revision=revision+1, next_poll=? WHERE id=? AND run_id IS NULL",
+                    (bind["run_id"], bind["attempt"], current, row["id"]),
+                )
+                insert_event(
+                    db,
+                    row["id"],
+                    "binding",
+                    "binding",
+                    current,
+                    {
+                        "run_id": bind["run_id"],
+                        "attempt": bind["attempt"],
+                        "source": "pickup",
+                    },
+                )
+                return error is not None
             if "close" in observation:
                 insert_event(
                     db,

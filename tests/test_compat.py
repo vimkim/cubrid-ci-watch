@@ -271,12 +271,27 @@ else: print(json.dumps(data.get('runs', {}).get(sys.argv[-1].split('/')[-1], dat
             name: "SUCCESS" for name in ("build (debug)", "build (release)", "test_sql")
         }
         self.write_fixture(states)
+        # Statuses still point at an older run created before the trigger: the
+        # poller reports it as a candidate but must not bind it.
+        fixture = json.loads(self.fixture.read_text())
+        for check in fixture["snapshot"]["checks"]:
+            check["current"]["detail_url"] = BASE + "/actions/runs/124"
+        fixture["runs"] = {
+            "124": dict(
+                fixture["run"],
+                id=124,
+                created_at=(self.when - dt.timedelta(minutes=20)).isoformat(),
+            )
+        }
+        self.fixture.write_text(json.dumps(fixture))
         self.run_cli("poll", "--once")
         self.run_cli("poll", "--once", "--force")
         self.assertEqual(
             sum(e["kind"] == "pickup_candidate" for e in self.events()), 1
         )
+        self.assertNotIn("binding", [e["kind"] for e in self.events()])
         self.assertEqual(self.status()[0]["phase"], "active")
+        self.assertIsNone(self.status()[0]["run_id"])
         self.register()
         fixture = json.loads(self.fixture.read_text())
         fixture["jobs"][0]["jobs"] = []

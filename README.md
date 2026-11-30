@@ -85,6 +85,9 @@ cubrid-ci-watch register 1234 --head "$HEAD_SHA" --required-only \
 cubrid-ci-watch register 1234 --head "$HEAD_SHA" --suite shell --suite sql \
   --triggered-at "$TRIGGERED_AT" --receipt "$COMMENT_URL" --run-id 123 --attempt 1
 
+# Without --run-id, the poller binds the request itself (binding event, source "pickup")
+# to the earliest gha-ci run created at/after --triggered-at that its status contexts name.
+
 # Drop an optional suite from an active request so it no longer gates completion
 cubrid-ci-watch drop-suite 87 --suite sql_by_cci
 ```
