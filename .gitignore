@@ -6,3 +6,7 @@ dist/
 build/
 *.egg-info/
 .pytest_cache/
+
+assets/readme/source/*.finalize*.json
+assets/readme/source/*.delivery.json
+.archify/

@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "How cubrid-ci-watch works",
+    "locale": "en",
+    "output": "how-it-works.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/vimkim/cubrid-ci-watch.git",
+      "provider": "github",
+      "revision": "4a580d3dbc887531664693f78d4d0b1b4b951867"
+    }
+  },
+  "layout": { "mode": "grid" },
+  "components": [
+    {
+      "id": "pr_status",
+      "type": "external",
+      "icon": "search",
+      "label": "cubrid-pr-status",
+      "sublabel": "--json --history 0",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 35, "end_line": 48 },
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 217, "end_line": 250 }
+      ]
+    },
+    {
+      "id": "gh_api",
+      "type": "external",
+      "icon": "globe",
+      "label": "GitHub API (gh)",
+      "sublabel": "runs, jobs, required checks",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 63, "end_line": 82 },
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 110, "end_line": 151 }
+      ]
+    },
+    {
+      "id": "systemd",
+      "type": "frontend",
+      "icon": "server",
+      "label": "systemd --user",
+      "sublabel": "setup / up / doctor / logs",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/service.py", "line": 80, "end_line": 114 },
+        { "path": "src/cubrid_ci_watch/service.py", "line": 157, "end_line": 205 }
+      ]
+    },
+    {
+      "id": "collector",
+      "type": "backend",
+      "icon": "bot",
+      "label": "Poller & Collector",
+      "sublabel": "pickup bind + attribution",
+      "row": 0,
+      "col": 1,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 85, "end_line": 107 },
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 183, "end_line": 206 },
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 405, "end_line": 565 }
+      ]
+    },
+    {
+      "id": "poll_loop",
+      "type": "backend",
+      "icon": "server",
+      "label": "poll.lock Loop",
+      "sublabel": "1/2/4/8/16m backoff, 48h cap",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 568, "end_line": 601 },
+        { "path": "src/cubrid_ci_watch/model.py", "line": 48, "end_line": 60 }
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "icon": "globe",
+      "label": "CLI Commands",
+      "sublabel": "register status show prune",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/cli.py", "line": 62, "end_line": 315 },
+        { "path": "src/cubrid_ci_watch/cli.py", "line": 444, "end_line": 525 }
+      ]
+    },
+    {
+      "id": "ledger",
+      "type": "database",
+      "icon": "database",
+      "label": "watch.sqlite3",
+      "sublabel": "requests + events (WAL)",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/store.py", "line": 30, "end_line": 51 },
+        { "path": "src/cubrid_ci_watch/store.py", "line": 106, "end_line": 194 }
+      ]
+    },
+    {
+      "id": "events_out",
+      "type": "messagebus",
+      "icon": "queue",
+      "label": "JSONL Stream",
+      "sublabel": "events --after / wait --until",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        { "path": "src/cubrid_ci_watch/collector.py", "line": 604, "end_line": 683 },
+        { "path": "src/cubrid_ci_watch/cli.py", "line": 481, "end_line": 511 }
+      ]
+    }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Read-only observer runtime", "wraps": ["collector", "poll_loop", "cli"] },
+    { "kind": "security-group", "label": "Local state ($XDG_STATE_HOME)", "wraps": ["ledger", "events_out"] }
+  ],
+  "connections": [
+    { "id": "snap-read", "from": "pr_status", "to": "collector", "label": "snapshot JSON", "variant": "emphasis" },
+    { "id": "gh-read", "from": "gh_api", "to": "collector", "label": "runs & jobs" },
+    { "id": "svc-start", "from": "systemd", "to": "poll_loop", "label": "poll --wakeup 10", "variant": "dashed" },
+    { "id": "loop-poll", "from": "poll_loop", "to": "collector", "label": "due active rows", "variant": "emphasis" },
+    { "id": "col-write", "from": "collector", "to": "ledger", "label": "persist state & events", "variant": "emphasis" },
+    { "id": "cli-db", "from": "cli", "to": "ledger", "label": "register / query / prune" },
+    { "id": "ledger-stream", "from": "ledger", "to": "events_out", "label": "ordered cursor", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Pickup & Attribution",
+      "items": [
+        "Unbound requests auto-bind to the earliest gha-ci run created at or after trigger time",
+        "Verifies job completion timestamps and run URL before attributing outcomes"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Required vs Optional Gating",
+      "items": [
+        "Emits required_complete when build (release), shell, sql, medium, and live required checks finish",
+        "Read-only: never triggers, cancels, or reruns CI and never sends notifications"
+      ]
+    }
+  ]
+}
